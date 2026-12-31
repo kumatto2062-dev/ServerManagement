@@ -1,13 +1,53 @@
 <!doctype html>
-<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IRIAM バッジ管理</title><link rel="stylesheet" href="styles.css"></head>
-<body><main><header><div><p class="eyebrow">IRIAM × DISCORD</p><h1>バッジ・サーバー管理</h1><p>星の記録からロール反映、返礼品の対応まで。</p></div><button id="logout" hidden>ログアウト</button></header>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#c34d12"><title>特典鯖ロール管理サイト</title><link rel="stylesheet" href="styles.css"></head>
+<body>
+<header class="header"><div class="header-inner"><div class="logo">★</div><div><p class="eyebrow">IRIAM × DISCORD</p><h1>特典鯖ロール管理サイト</h1><p class="subtitle">ServerManagement · 月次管理</p></div><button id="logout" hidden>ログアウト</button></div></header>
+<main>
 <section id="loginCard" class="card"><h2>管理者ログイン</h2><form id="login"><label>メールアドレス<input id="email" type="email" autocomplete="username" required></label><label>パスワード<input id="password" type="password" autocomplete="current-password" required></label><button class="primary">ログイン</button></form></section>
 <p id="message" role="status" aria-live="polite"></p>
-<div id="workspace" hidden><section class="card toolbar"><label>対象月<input type="month" id="month"></label><label>絞り込み<select id="filter"><option value="all">全員</option><option value="0">⭐0（星ロールなし）</option><option value="1">⭐1</option><option value="2">⭐2</option><option value="3">⭐3</option><option value="4">⭐4</option><option value="5">⭐5</option><option value="kick">退去対象</option><option value="absent">Discord未参加</option></select></label><label>検索<input id="search" placeholder="名前・Discord ID"></label><button id="reload">再読み込み</button></section>
-<div class="stats"><div class="card"><small>登録人数</small><strong id="total">0</strong></div><div class="card"><small>Discord在籍</small><strong id="present">0</strong></div><div class="card"><small>退去対象</small><strong id="kicks">0</strong></div><div class="card"><small>星数未入力</small><strong id="missing">0</strong></div></div>
-<section class="card"><div class="actions"><button id="collect">Discord参加状態を取得</button><button id="save" class="primary">Firebaseへ保存</button><button id="preview">Discordへの変更を確認</button><button id="transfer" disabled>Discordへ転送</button><button id="resync">全員再同期</button></div><p id="periodNote" class="note"></p><p class="note">⭐0は⭐1〜⭐5の星ロールをすべて外します。他のロールは残ります。未入力は転送されません。編集後は保存してから変更を確認してください。全員再同期も確認画面を経由します。</p><div class="tablewrap"><table><thead><tr><th>IRIAM名</th><th>Discord名 / ID</th><th>参加状態</th><th>現在ロール</th><th>対象月の星</th><th>前月</th><th>⭐0連続</th><th>退去対象</th><th>返礼品</th><th>個別同期</th></tr></thead><tbody id="rows"></tbody></table></div></section>
-<section class="card"><h2>星別招待リンク</h2><p class="note">Discordの招待リンク編集画面で、対応する星ロールを設定してから登録してください。サイトでURLを登録するだけでは付与設定は変わりません。招待時の星は月別の獲得記録に自動入力されません。古いリンクはDiscordで失効・削除してください。</p><button id="setupInvites">招待リンクを保存</button><div id="invites"></div></section>
-<section class="card"><h2>参加状態の差分</h2><pre id="diffs">取得・転送するとここに表示します。</pre></section>
-<section class="card"><h2>操作・キック履歴</h2><button id="history">履歴を更新</button><div id="historyRows"></div></section></div>
-<dialog id="confirmation"><h2>Discordへの変更確認</h2><p>ロール変更とキックを確認してください。キックはBANではありません。</p><div id="planRows"></div><label id="kickAckLabel"><input type="checkbox" id="kickAck"> 表示された対象者をキックすることを確認しました</label><div class="actions"><button id="cancelPlan">閉じる</button><button id="execute" class="danger">この内容でDiscordへ転送</button></div></dialog>
-</main><script type="module" src="start.js"></script></body></html>
+<div id="workspace" hidden>
+<div class="shell">
+<aside class="nav-panel"><p class="nav-caption">運営メニュー</p><nav class="task-nav" aria-label="作業メニュー">
+<button data-view="input" aria-pressed="true"><span class="step">01</span><span><b>メンバー管理</b><small>取得・入力・転送</small></span></button>
+<button data-view="invites" aria-pressed="false"><span class="step">02</span><span><b>招待リンク</b><small>星別の登録・コピー</small></span></button>
+<button data-view="history" aria-pressed="false"><span class="step">03</span><span><b>操作履歴</b><small>転送・キックの記録</small></span></button>
+</nav><div class="nav-note"><b>月次の基本手順</b><p>参加状態を取得 → 星数を入力・保存 → 最新完了月の変更を確認 → Discordへ転送</p></div></aside>
+<div class="work-area">
+<div class="monthbar"><label>対象月 <input type="month" id="month"></label><button id="reload">再読み込み</button><span id="saveStatus" class="save-status">未読込</span></div>
+<p id="periodNote" class="period-note"></p>
+<div class="stats">
+<button class="metric" data-scope="all" title="全登録者を表示"><small>登録人数</small><strong id="total">0</strong><span>名</span><em>一覧へ ›</em></button>
+<button class="metric metric-green" data-scope="present" title="在籍者を表示"><small>Discord在籍</small><strong id="present">0</strong><span>名</span><em>一覧へ ›</em></button>
+<button class="metric metric-red" data-filter="kick" title="退去候補を表示"><small>退去候補</small><strong id="kicks">0</strong><span>名</span><em>一覧へ ›</em></button>
+<button class="metric metric-warm" data-filter="missing" title="星数未入力を表示"><small>在籍・星数未入力</small><strong id="missing">0</strong><span>名</span><em>一覧へ ›</em></button>
+</div>
+<section data-page="input" class="management-page">
+<div class="management-tools">
+<div class="card tool-card">
+<div class="section-head"><div><p class="eyebrow">DISCORD SYNC</p><h2>Discord参加状態を取得</h2></div><span class="chip chip-blue">取得</span></div>
+<p class="note">在籍・退出・ロールを更新。未保存の変更は先に保存してください。</p>
+<div class="actions"><button id="collect" class="primary">Discord参加状態を取得</button></div>
+</div>
+<div class="card tool-card">
+<div class="section-head"><div><p class="eyebrow">ROLE / KICK</p><h2>ロール反映・退去確認</h2></div><span class="chip chip-red">確認必須</span></div>
+<p class="note">星数を保存後、最新完了月の変更を確認・転送します。</p>
+<div class="actions"><button id="preview" class="primary">Discordへの変更を確認</button><button id="transfer" disabled>確認済みの内容を開く</button><button id="resync">全員再同期（確認）</button></div>
+<details class="rule-details"><summary>転送・退去の条件</summary><p class="note">最新完了月のみ転送可。⭐0は星ロールをすべて外し、他ロールは残します。2か月以上連続⭐0の在籍者が退去候補です。最終的な対象は確認画面で保護対象も含めて判定します。未入力は転送せず、実際の転送・キックは必ず確認画面を経由します。</p></details>
+</div>
+</div>
+<details id="diffPanel" class="card diff-panel"><summary>参加状態・ロール差分を見る <span class="diff-hint">取得・転送結果</span></summary><pre id="diffs">取得・転送するとここに表示します。</pre></details>
+<div class="card input-card">
+<div class="section-head"><div><p class="eyebrow">MONTHLY EDIT</p><h2>月別バッジ入力</h2></div><button id="save" class="primary">Firebaseへ保存</button></div>
+<p class="note">対象月の星数を入力し、保存してください。未入力と⭐0（星ロールなし）は別の記録です。</p>
+<div class="scope-bar"><div class="scope-buttons" role="group" aria-label="参加状態で絞り込み"><button data-scope="present" aria-pressed="true">在籍者 <b id="presentCount">0</b></button><button data-scope="absent" aria-pressed="false">未参加・退出 <b id="absentCount">0</b></button><button data-scope="all" aria-pressed="false">全登録者 <b id="allCount">0</b></button></div><span id="shownCount" aria-live="polite">0名表示</span></div><div class="filterbar"><label class="search-label">検索<input id="search" placeholder="名前・Discord ID"></label><label>星数・条件<select id="filter"><option value="all">指定なし</option><option value="missing">星数未入力</option><option value="0">⭐0（星ロールなし）</option><option value="1">⭐1</option><option value="2">⭐2</option><option value="3">⭐3</option><option value="4">⭐4</option><option value="5">⭐5</option><option value="kick">退去候補</option></select></label><div class="quick"><button data-filter="all" aria-pressed="true">指定なし</button><button data-filter="missing" aria-pressed="false">未入力</button><button data-filter="kick" aria-pressed="false">退去候補</button></div></div>
+<div id="deletePanel" class="delete-panel" hidden><div><strong>退出者の記録整理</strong><p class="note">過去に参加し、退出確認済みの方だけ選択できます。削除すると全期間の星数と名簿が消え、再参加時は新規登録になります。操作・キック履歴は残ります。</p></div><div class="actions"><button id="selectAllDelete" type="button">表示中の削除可能者を全選択</button><button id="clearDelete" type="button">選択解除</button><button id="deleteMembers" class="danger" type="button" disabled>選択した記録を削除（0名）</button></div></div>
+<div class="tablewrap"><table><thead><tr><th>IRIAM名</th><th>Discord名 / ID</th><th>参加状態</th><th>現在ロール</th><th>対象月の星</th><th>前月</th><th>⭐0連続</th><th>退去候補</th><th>個別同期</th></tr></thead><tbody id="rows"></tbody></table><p id="emptyRows" class="empty-rows" hidden>該当するメンバーはいません。</p></div>
+<div class="panel-foot"><small>保存だけではDiscordのロールは変更されません。</small><button id="backToSync" type="button">反映・退去確認へ ↑</button></div>
+</div>
+</section>
+<section data-page="invites" class="card" hidden><div class="section-head"><div><p class="eyebrow">INVITATION</p><h2>星別招待リンク</h2></div><button id="setupInvites" class="primary">招待リンクを保存</button></div><p class="note">Discordの招待リンク編集画面で対応する星ロールを設定してから登録してください。サイトでURLを登録するだけでは付与設定は変わりません。招待時の星は月別の獲得記録に自動入力されません。古いリンクはDiscordで失効・削除してください。</p><div id="invites"></div></section>
+<section data-page="history" class="card" hidden><div class="section-head"><div><p class="eyebrow">HISTORY</p><h2>操作・キック履歴</h2></div><button id="history" class="primary">履歴を更新</button></div><div id="historyRows"><p class="note">履歴を更新するとここに表示します。</p></div></section>
+</div></div></div>
+<dialog id="deleteConfirmation"><div class="section-head"><div><p class="eyebrow">DELETE / FINAL CHECK</p><h2>退出者の記録を完全に削除</h2></div><span class="chip chip-red">取り消し不可</span></div><p class="note">下記メンバーの名簿・全期間の星数を削除します。実行前にDiscordの在籍状況を再確認し、1人でも在籍していれば全件中止します。Discordからキックする操作ではありません。</p><div id="deleteNames"></div><label class="delete-ack"><input id="deleteAck" type="checkbox"> 星数履歴が元に戻せないことを確認しました</label><div class="actions dialog-actions"><button id="cancelDelete" type="button">キャンセル</button><button id="executeDelete" class="danger" type="button" disabled>この記録を完全に削除</button></div></dialog>
+<dialog id="confirmation"><div class="section-head"><div><p class="eyebrow">FINAL CHECK</p><h2>Discordへの変更確認</h2></div><span class="chip chip-red">確認必須</span></div><p class="note">ロール変更とキックを確認してください。キックはBANではありません。</p><div id="planRows"></div><label id="kickAckLabel"><input type="checkbox" id="kickAck"> 表示された対象者をキックすることを確認しました</label><div class="actions dialog-actions"><button id="cancelPlan">閉じる</button><button id="execute" class="danger">この内容でDiscordへ転送</button></div></dialog>
+</main><script src="navigation.js"></script><script type="module" src="start.js"></script></body></html>

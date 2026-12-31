@@ -12,7 +12,7 @@ export default {
       if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
       const path=new URL(request.url).pathname.replace(/\/$/,'');
       if(path==='/health')return respond({ready:true});
-      const methods={'/api/data':['GET'],'/api/history':['GET'],'/api/invites':['GET','POST'],'/api/members':['POST'],'/api/badges':['POST'],'/api/preview':['POST'],'/api/sync':['POST'],'/api/plan':['POST']};
+      const methods={'/api/data':['GET'],'/api/history':['GET'],'/api/invites':['GET','POST'],'/api/members':['POST'],'/api/members/delete':['POST'],'/api/badges':['POST'],'/api/preview':['POST'],'/api/sync':['POST'],'/api/plan':['POST']};
       if(!methods[path])throw new AppError('APIが見つかりません',404);
       if(!methods[path].includes(request.method))throw new AppError('この操作方法は許可されていません',405);
       const actor=await authenticate(request,env);

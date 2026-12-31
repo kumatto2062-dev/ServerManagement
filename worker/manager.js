@@ -21,6 +21,22 @@ export function saveData(data,body,actor){
   for(const r of rows){const u=data.users[r.discordId];u.iriamName=r.iriamName;u.rewardStatus=r.rewardStatus;u.badges||={};if(r.star===null)delete u.badges[month];else u.badges[month]={star:r.star,updatedAt:Date.now(),updatedBy:actor};u.zeroStarStreak=zeroStreak(u.badges,latestCompletedMonth());}
   data.revision=(data.revision||0)+1;audit(data,'save',{actor,month,count:rows.length});return {revision:data.revision};
 }
+// Manual roster cleanup is deliberately separate from Discord kicking.
+export function deletionEligible(u,id,env){return typeof id==='string'&&/^\d{17,20}$/.test(id)&&!!u&&u.inServer===false&&!!(u.joinedAt||u.lastKickedAt)&&!!(u.lastCheckedAt||u.lastKickedAt)&&!ids(env.PROTECTED_DISCORD_IDS).includes(id);}
+export function deletionCandidates(data,body,env,actual=null,ctx=null){
+  if(body?.confirmDelete!==true||!Number.isInteger(body.revision)||!Array.isArray(body.discordIds)||body.discordIds.length===0||body.discordIds.length>10000)throw new AppError('削除対象と確認が必要です');
+  if((data.revision||0)!==body.revision)throw new AppError('名簿が更新されました。再読み込みして選び直してください',409);
+  const seen=new Set(),rows=[];
+  for(const id of body.discordIds){
+    if(typeof id!=='string'||!/^\d{17,20}$/.test(id)||seen.has(id))throw new AppError('削除対象が不正です');
+    seen.add(id);
+    const u=data.users?.[id];
+    if(!deletionEligible(u,id,env)||id===ctx?.guild?.owner_id)throw new AppError('退出確認済みの参加記録だけ削除できます。参加状態を取得して選び直してください',409);
+    if(actual&&Object.hasOwn(actual,id))throw new AppError('現在在籍している対象者がいます。削除せず中止しました。参加状態を取得してください',409);
+    rows.push({discordId:id,iriamName:u.iriamName||'',discordName:u.discordName||''});
+  }
+  return rows;
+}
 export function planRows(data,members,month,ctx,env,userId){
   const users=userId?{[userId]:data.users?.[userId]}:data.users||{};
   if(userId&&!users[userId])throw new AppError('参加者が見つかりません');
@@ -40,7 +56,7 @@ export class Manager{
   constructor(db,discord,env,actor){Object.assign(this,{db,discord,env,actor});}
   async execute(path,body){
     const {db,discord,actor,env}=this;
-    if(path==='/api/data'){const {data}=await db.readVersion();return {users:data.users||{},revision:data.revision||0,latestCompletedMonth:latestCompletedMonth()};}
+    if(path==='/api/data'){const {data}=await db.readVersion();return {users:data.users||{},revision:data.revision||0,latestCompletedMonth:latestCompletedMonth(),deleteEligibleIds:Object.keys(data.users||{}).filter(id=>deletionEligible(data.users[id],id,env))};}
     if(path==='/api/plan'){if(!/^[a-f0-9-]{36}$/.test(body.planId||''))throw new AppError('確認IDが不正です');const p=await db.get('plans/'+body.planId);if(!p||p.actor!==actor)throw new AppError('確認プランが見つかりません',404);return p;}
     if(path==='/api/invites'&&!body)return await db.get('invites')||{};
     if(path==='/api/history'){const h=await db.get('history')||{},plans=await db.get('plans')||{};return {entries:list(h).sort((a,b)=>b.at-a.at).slice(0,100),pendingPlans:list(plans).filter(p=>p.actor===actor&&['pending','running','needs-reconciliation'].includes(p.status)).sort((a,b)=>b.createdAt-a.createdAt).slice(0,10).map(p=>({id:p.id,month:p.month,status:p.status,next:p.next||0,total:p.rows.length,expiresAt:p.expiresAt}))};}
@@ -54,6 +70,17 @@ export class Manager{
       }
       if(path==='/api/members'){
         const ctx=await discord.context(),members=await discord.members(ctx),diffs=collectData(data,members,ctx.starIds,actor);await db.commit(data,version.etag);return {diffs};
+      }
+      if(path==='/api/members/delete'){
+        deletionCandidates(data,body,env); // Reject malformed or stale selections before contacting Discord.
+        const ctx=await discord.context(),actual=await discord.members(ctx);
+        if(ctx.guild.id!==env.DISCORD_GUILD_ID||!ctx.guild.owner_id||!Object.hasOwn(actual,ctx.guild.owner_id))throw new AppError('最新の参加者一覧を確認できません。削除していません',409);
+        const rows=deletionCandidates(data,body,env,actual,ctx);
+        for(const row of rows)delete data.users[row.discordId];
+        data.revision=(data.revision||0)+1;
+        audit(data,'member-delete',{actor,members:rows,count:rows.length});
+        await db.commit(data,version.etag);
+        return {deleted:rows.length,revision:data.revision};
       }
       if(path==='/api/preview'){
         const ctx=await discord.context(),members=await discord.members(ctx),rows=planRows(data,members,body.month,ctx,env,body.discordId);
