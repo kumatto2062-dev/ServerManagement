@@ -1,10 +1,12 @@
 import {buildPlan,latestCompletedMonth,validMonth,starValue,zeroStreak} from './domain.js';
 import {AppError,ids,list} from './platform.js';
 export function audit(data,type,detail){data.history||={};data.history[Date.now()+'-'+crypto.randomUUID()]={type,at:Date.now(),...detail};}
-export function collectData(data,actual,roleIds,actor){
+const validDiscordId=id=>typeof id==='string'&&/^\d{17,20}$/.test(id);
+export function collectData(data,actual,roleIds,actor,ownerDiscordId){
+  if(validDiscordId(ownerDiscordId))data.ownerDiscordId=ownerDiscordId;
   data.users||={};const diffs=[],at=Date.now();
   for(const id of new Set([...Object.keys(data.users),...Object.keys(actual)])){
-    const old=data.users[id],m=actual[id];if(m?.bot)continue;
+    const old=data.users[id],m=actual[id];if(id===data.ownerDiscordId||m?.owner||m?.bot)continue;
     if(!old){data.users[id]={discordId:id,iriamName:'',rewardStatus:'未対応',zeroStarStreak:0,kickStatus:'none',source:'discord-import'};diffs.push({discordId:id,type:'未登録→新規登録'});}
     else if(old.inServer!==!!m||JSON.stringify([...(old.currentRoleIds||[])].sort())!==JSON.stringify(m?.roleIds||[]))diffs.push({discordId:id,before:{inServer:!!old.inServer,roleIds:old.currentRoleIds||[]},after:{inServer:!!m,roleIds:m?.roleIds||[]}});
     const u=data.users[id];Object.assign(u,{inServer:!!m,currentRoles:m?.roles||[],currentRoleIds:m?.roleIds||[],currentStar:currentStar(m?.roleIds||[],roleIds),lastCheckedAt:at});
@@ -31,14 +33,16 @@ export function deletionCandidates(data,body,env,actual=null,ctx=null){
     if(typeof id!=='string'||!/^\d{17,20}$/.test(id)||seen.has(id))throw new AppError('削除対象が不正です');
     seen.add(id);
     const u=data.users?.[id];
-    if(!deletionEligible(u,id,env)||id===ctx?.guild?.owner_id)throw new AppError('退出確認済みの参加記録だけ削除できます。参加状態を取得して選び直してください',409);
+    if(!deletionEligible(u,id,env)||id===data.ownerDiscordId||id===ctx?.guild?.owner_id)throw new AppError('退出確認済みの参加記録だけ削除できます。参加状態を取得して選び直してください',409);
     if(actual&&Object.hasOwn(actual,id))throw new AppError('現在在籍している対象者がいます。削除せず中止しました。参加状態を取得してください',409);
     rows.push({discordId:id,iriamName:u.iriamName||'',discordName:u.discordName||''});
   }
   return rows;
 }
 export function planRows(data,members,month,ctx,env,userId){
-  const users=userId?{[userId]:data.users?.[userId]}:data.users||{};
+  const owner=ctx.guild?.owner_id||data.ownerDiscordId;
+  if(owner&&userId===owner)throw new AppError('鯖主は管理対象外です',409);
+  const users=userId?{[userId]:data.users?.[userId]}:Object.fromEntries(Object.entries(data.users||{}).filter(([id])=>id!==owner));
   if(userId&&!users[userId])throw new AppError('参加者が見つかりません');
   return buildPlan(users,members,month,ctx.starIds,ids(env.PROTECTED_DISCORD_IDS));
 }
@@ -56,7 +60,13 @@ export class Manager{
   constructor(db,discord,env,actor){Object.assign(this,{db,discord,env,actor});}
   async execute(path,body){
     const {db,discord,actor,env}=this;
-    if(path==='/api/data'){const {data}=await db.readVersion();return {users:data.users||{},revision:data.revision||0,latestCompletedMonth:latestCompletedMonth(),deleteEligibleIds:Object.keys(data.users||{}).filter(id=>deletionEligible(data.users[id],id,env))};}
+    if(path==='/api/data'){
+      const {data}=await db.readVersion();
+      let ownerDiscordId=validDiscordId(data.ownerDiscordId)?data.ownerDiscordId:null;
+      // A legacy database has no saved owner ID. Verify identity from the guild, not a display name.
+      if(!ownerDiscordId){try{const guild=await discord.call(discord.base);if(guild.id===env.DISCORD_GUILD_ID&&validDiscordId(guild.owner_id))ownerDiscordId=guild.owner_id;}catch{/* collection can retry; do not present unverified counts */}}
+      return {users:data.users||{},revision:data.revision||0,latestCompletedMonth:latestCompletedMonth(),ownerDiscordId,deleteEligibleIds:ownerDiscordId?Object.keys(data.users||{}).filter(id=>id!==ownerDiscordId&&deletionEligible(data.users[id],id,env)):[]};
+    }
     if(path==='/api/plan'){if(!/^[a-f0-9-]{36}$/.test(body.planId||''))throw new AppError('確認IDが不正です');const p=await db.get('plans/'+body.planId);if(!p||p.actor!==actor)throw new AppError('確認プランが見つかりません',404);return p;}
     if(path==='/api/invites'&&!body)return await db.get('invites')||{};
     if(path==='/api/history'){const h=await db.get('history')||{},plans=await db.get('plans')||{};return {entries:list(h).sort((a,b)=>b.at-a.at).slice(0,100),pendingPlans:list(plans).filter(p=>p.actor===actor&&['pending','running','needs-reconciliation'].includes(p.status)).sort((a,b)=>b.createdAt-a.createdAt).slice(0,10).map(p=>({id:p.id,month:p.month,status:p.status,next:p.next||0,total:p.rows.length,expiresAt:p.expiresAt}))};}
@@ -69,7 +79,7 @@ export class Manager{
         data.invites=records;audit(data,'invite-setup',{actor});await db.commit(data,version.etag);return records;
       }
       if(path==='/api/members'){
-        const ctx=await discord.context(),members=await discord.members(ctx),diffs=collectData(data,members,ctx.starIds,actor);await db.commit(data,version.etag);return {diffs};
+        const ctx=await discord.context(),members=await discord.members(ctx),diffs=collectData(data,members,ctx.starIds,actor,ctx.guild?.owner_id);await db.commit(data,version.etag);return {diffs};
       }
       if(path==='/api/members/delete'){
         deletionCandidates(data,body,env); // Reject malformed or stale selections before contacting Discord.

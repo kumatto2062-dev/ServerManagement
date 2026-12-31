@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Manager,collectData} from '../worker/manager.js';
+import {Manager,collectData,planRows} from '../worker/manager.js';
 const A='200000000000000001',B='200000000000000002',C='200000000000000003',OWNER='200000000000000004',UNKNOWN='200000000000000005',PROTECTED='200000000000000006';
 const GUILD='300000000000000001',SECRET='actor';
 function fixture() {
@@ -21,3 +21,7 @@ for(const [name,ids,opts] of [['missing confirmation',[A],{confirmDelete:false}]
 test('rejoined member rejects entire batch after fresh snapshot',async()=>{const f=fixture(),before=structuredClone(f.data);f.actual[B]={discordId:B};await assert.rejects(f.go(),/現在在籍/);assert.equal(f.commits,0);assert.deepEqual(f.data,before);});
 test('failed or incomplete Discord snapshot rejects entire batch',async()=>{for(const mode of ['fail','incomplete','wrong guild']){const f=fixture(),before=structuredClone(f.data);if(mode==='fail')f.discord.members=async()=>{throw Error('network')};else if(mode==='incomplete')delete f.actual[OWNER];else f.ctx.guild.id='wrong';await assert.rejects(f.go());assert.equal(f.commits,0);assert.deepEqual(f.data,before);}});
 test('collection after deleted person rejoins creates new member without prior stars',async()=>{const f=fixture();await f.go([A]);const d=structuredClone(f.data);collectData(d,{[A]:{discordId:A,discordName:'rejoined',joinedAt:1234,roles:[],roleIds:[]}},[null],SECRET);assert.equal(d.users[A].inServer,true);assert.equal(d.users[A].badges,undefined);assert.equal(d.history.old.discordId,A);});
+
+test('owner identity is read from guild by ID and not from display name; existing record stays',async()=>{const f=fixture(),before=structuredClone(f.data);f.discord.base='/guilds/'+GUILD;f.discord.call=async()=>({id:GUILD,owner_id:OWNER});const d=await f.manager.execute('/api/data');assert.equal(d.ownerDiscordId,OWNER);assert(!d.deleteEligibleIds.includes(OWNER));assert.deepEqual(d.users[OWNER],before.users[OWNER]);assert.equal(f.commits,0);});
+test('member collection keeps existing owner unchanged, never creates owner record, and retains same-name users',()=>{const d={users:{[OWNER]:{discordId:OWNER,iriamName:'sample owner',badges:{'2026-11':{star:5}}},[A]:{discordId:A,iriamName:'sample owner',inServer:true}}},prior=structuredClone(d.users[OWNER]),actual={[OWNER]:{discordId:OWNER,owner:true,discordName:'sample owner',roles:[],roleIds:[]},[A]:{discordId:A,discordName:'sample owner',roles:[],roleIds:[]}};collectData(d,actual,[null],SECRET,OWNER);assert.equal(d.ownerDiscordId,OWNER);assert.deepEqual(d.users[OWNER],prior);assert.equal(d.users[A].inServer,true);const clean={};collectData(clean,actual,[null],SECRET,OWNER);assert.equal(clean.users[OWNER],undefined);assert(clean.users[A]);});
+test('whole transfer plans exclude owner, individual owner preview rejected',()=>{const f=fixture();assert.throws(()=>planRows(f.data,f.actual,'2026-11',{guild:{owner_id:OWNER},starIds:[null]}, {},OWNER),/鯖主/);const rows=planRows(f.data,f.actual,'2026-11',{guild:{owner_id:OWNER},starIds:[null]},{});assert(!rows.some(r=>r.discordId===OWNER));});

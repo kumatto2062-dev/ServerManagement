@@ -3,7 +3,7 @@ import {getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut,setPersist
 import {config} from './config.js';
 const $=id=>document.getElementById(id), auth=getAuth(initializeApp(config.firebase));
 await setPersistence(auth,browserSessionPersistence);
-let users={},revision=0,completed='',dirty=false,plan=null,busy=false,activeMonth='',scope='present',selectedDelete=new Set(),deletePlan=null,deleteEligibleIds=new Set(),deletedNames=new Map();
+let users={},revision=0,completed='',dirty=false,plan=null,busy=false,activeMonth='',scope='present',selectedDelete=new Set(),deletePlan=null,deleteEligibleIds=new Set(),deletedNames=new Map(),ownerDiscordId=null;
 function showDiff(text){$('diffs').textContent=text;$('diffPanel').open=true;}
 function msg(t,error=false){$('message').textContent=t;$('message').className=error?'alert':'';}
 function statusView(){const v=$('saveStatus');if(v){v.textContent=dirty?'未保存の変更あり':completed?'保存済み':'未読込';v.dataset.dirty=String(dirty);}}
@@ -26,8 +26,10 @@ function updateDeleteUI(){
   $('executeDelete').disabled=busy||!deletePlan||!$('deleteAck').checked;
 }
 function resetDelete(){selectedDelete.clear();deletePlan=null;}
+function managedUsers(){return ownerDiscordId?Object.values(users).filter(u=>u&&u.discordId!==ownerDiscordId):[];}
 function render(){
-  const month=$('month').value;if(!month)return;const all=Object.values(users).filter(Boolean),filter=$('filter').value,query=$('search').value.toLowerCase();$('rows').replaceChildren();
+  const month=$('month').value;if(!month)return;const all=managedUsers(),filter=$('filter').value,query=$('search').value.toLowerCase();$('rows').replaceChildren();
+  $('ownerNote').textContent=ownerDiscordId?'鯖主は管理対象外（人数・一覧・月次入力から除外）':'鯖主IDを確認できていません。Discord参加状態を取得してください。';$('ownerNote').classList.toggle('alert',!ownerDiscordId);
   const present=all.filter(u=>u.inServer);$('total').textContent=all.length;$('present').textContent=present.length;$('kicks').textContent=present.filter(u=>streak(u,month)>=2).length;$('missing').textContent=present.filter(u=>u.badges?.[month]?.star===undefined).length;
   $('presentCount').textContent=present.length;$('absentCount').textContent=all.length-present.length;$('allCount').textContent=all.length;
   document.querySelectorAll('.scope-buttons [data-scope]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.scope===scope)));
@@ -45,19 +47,20 @@ function render(){
     const single=el('button','確認');single.onclick=()=>run(()=>preview(u.discordId));cells[8].append(single);$('rows').append(tr);shown++;
   }
   $('shownCount').textContent=shown+'名表示';$('emptyRows').hidden=shown!==0;
+  if(!ownerDiscordId){for(const id of ['total','present','kicks','missing','presentCount','absentCount','allCount'])$(id).textContent='—';$('shownCount').textContent='鯖主確認待ち';$('emptyRows').textContent='鯖主を確認してから一覧を表示します。';}else $('emptyRows').textContent='該当するメンバーはいません。';
   const visible=new Set(visibleDelete().map(x=>x.dataset.deleteId));for(const id of selectedDelete)if(!visible.has(id))selectedDelete.delete(id);updateDeleteUI();
 }
-async function load(){const d=await api('/api/data');users=d.users;deleteEligibleIds=new Set(d.deleteEligibleIds||[]);revision=d.revision;completed=d.latestCompletedMonth;if(!$('month').value)$('month').value=completed;activeMonth=$('month').value;dirty=false;resetDelete();invalidate();render();await invites();}
-async function preview(discordId=null){if(dirty)throw Error('Firebaseへ保存してから確認してください');showPlan(await api('/api/preview',{month:$('month').value,...(discordId?{discordId}:{})}));}
+async function load(){const d=await api('/api/data');users=d.users;ownerDiscordId=d.ownerDiscordId||null;deleteEligibleIds=new Set(d.deleteEligibleIds||[]);revision=d.revision;completed=d.latestCompletedMonth;if(!$('month').value)$('month').value=completed;activeMonth=$('month').value;dirty=false;resetDelete();invalidate();render();await invites();}
+async function preview(discordId=null){if(!ownerDiscordId)throw Error('Discord参加状態を取得して鯖主を確認してください');if(dirty)throw Error('Firebaseへ保存してから確認してください');showPlan(await api('/api/preview',{month:$('month').value,...(discordId?{discordId}:{})}));}
 function showPlan(p){plan=p;$('planRows').replaceChildren();for(const r of plan.rows){$('planRows').append(el('p',`${readableName(r.discordId,r.discordName)}：${{role:'ロール変更',kick:'キック',none:'変更なし',skip:'対象外',blocked:'実行不可'}[r.action]} ／ ${r.star===null?'未入力':r.star===0?'⭐0（星ロールなし）':`⭐${r.star}`} ／ ${r.reason}`,['kick','blocked'].includes(r.action)?'alert':''));}$('kickAck').checked=false;$('kickAckLabel').hidden=!plan.rows.some(r=>r.action==='kick');$('confirmation').showModal();msg('変更内容を確認してください。確認プランは10分間有効です。');}
 $('login').onsubmit=e=>{e.preventDefault();run(async()=>{await signInWithEmailAndPassword(auth,$('email').value,$('password').value);$('password').value='';});};
 $('logout').onclick=()=>run(()=>signOut(auth));
-onAuthStateChanged(auth,u=>{ $('loginCard').hidden=!!u;$('workspace').hidden=!u;$('logout').hidden=!u;if(u){scope='present';resetDelete();$('filter').value='all';$('search').value='';document.querySelectorAll('[data-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.filter==='all')));load().then(()=>msg('読み込みました')).catch(e=>msg(e.message,true));}else{users={};invalidate();msg('管理者アカウントでログインしてください');}});
+onAuthStateChanged(auth,u=>{ $('loginCard').hidden=!!u;$('workspace').hidden=!u;$('logout').hidden=!u;if(u){scope='present';resetDelete();$('filter').value='all';$('search').value='';document.querySelectorAll('[data-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.filter==='all')));load().then(()=>msg('読み込みました')).catch(e=>msg(e.message,true));}else{users={};ownerDiscordId=null;invalidate();msg('管理者アカウントでログインしてください');}});
 $('month').onchange=()=>{if(dirty&&!confirm('未保存の変更を破棄して対象月を変更しますか？')){$('month').value=activeMonth;return;}run(load);};
 $('filter').onchange=()=>{resetDelete();render();};$('search').oninput=()=>{resetDelete();render();};
   document.addEventListener('member-scope',e=>{if(['present','absent','all'].includes(e.detail)){scope=e.detail;resetDelete();render();}});
 $('reload').onclick=()=>{if(!dirty||confirm('未保存の変更を破棄しますか？'))run(load);};
-$('save').onclick=()=>run(async()=>{const month=$('month').value;const rows=Object.values(users).filter(Boolean).map(u=>({discordId:u.discordId,iriamName:u.iriamName||'',rewardStatus:u.rewardStatus||'未対応',star:u.badges?.[month]?.star??null}));await api('/api/badges',{month,revision,rows});await load();msg('Firebaseへ保存しました');});
+$('save').onclick=()=>run(async()=>{if(!ownerDiscordId)throw Error('Discord参加状態を取得して鯖主を確認してください');const month=$('month').value;const rows=managedUsers().map(u=>({discordId:u.discordId,iriamName:u.iriamName||'',rewardStatus:u.rewardStatus||'未対応',star:u.badges?.[month]?.star??null}));await api('/api/badges',{month,revision,rows});await load();msg('Firebaseへ保存しました');});
 $('collect').onclick=()=>{if(dirty){msg('先に保存してください',true);return;}run(async()=>{const d=await api('/api/members',{});showDiff(readableDiffs(d.diffs));await load();msg('Discord参加状態を取得しました');});};
 $('selectAllDelete').onclick=()=>{if(dirty||busy)return;visibleDelete().forEach(c=>{c.checked=true;selectedDelete.add(c.dataset.deleteId);});updateDeleteUI();};
 $('clearDelete').onclick=()=>{resetDelete();visibleDelete().forEach(c=>c.checked=false);updateDeleteUI();};

@@ -4,7 +4,7 @@ test('管理画面の読み込み・名前保存・日本語表示・転送・�
  const id='123456789012345678';let name='くまっと',revision=0,links=[null,{star:1,url:'https://discord.gg/one'}],calls=[];
  w.confirm=()=>true;w.HTMLDialogElement.prototype.showModal=function(){this.open=true};w.HTMLDialogElement.prototype.close=function(){this.open=false};
  w.fetch=async(url,o)=>{const path=new URL(url).pathname,b=o.body?JSON.parse(o.body):undefined;calls.push(path);let d={};
- if(path==='/api/data')d={users:{[id]:{discordId:id,iriamName:name,discordName:'熊',inServer:true,currentRoles:[{id:'s1',name:'⭐1'}],badges:{'2026-09':{star:2}},rewardStatus:'未対応'}},revision,latestCompletedMonth:'2026-09'};
+ if(path==='/api/data')d={users:{[id]:{discordId:id,iriamName:name,discordName:'熊',inServer:true,currentRoles:[{id:'s1',name:'⭐1'}],badges:{'2026-09':{star:2}},rewardStatus:'未対応'}},revision,latestCompletedMonth:'2026-09',ownerDiscordId:'223456789012345678'};
  if(path==='/api/invites'){if(b)links=Object.fromEntries(b.links.map((url,i)=>[i+1,{star:i+1,url}]));d=links;}
  if(path==='/api/badges'){name=b.rows[0].iriamName;d={revision:++revision};}
  if(path==='/api/members')d={diffs:[{discordId:id,before:{inServer:false,roleIds:[]},after:{inServer:true,roleIds:['s1']}}]};
